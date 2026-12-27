@@ -1,4 +1,4 @@
-name: Desk 108 Store MSIX Candidate
+name: Desk 108 Store MSIX Candidate v0.4
 on:
   workflow_dispatch:
     inputs:
@@ -23,12 +23,14 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
-      - name: Test SheetMind and offline license prototype
+      - name: Test SheetMind, DocMind and offline license prototype
         shell: pwsh
         run: |
           node desk108-next/sheetmind-src/test-engine.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node desk108-next/tests/security-and-assistant.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node desk108-next/tests/docmind-assistant.cjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --test desk108-next/licensing/entitlement.test.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -41,7 +43,7 @@ jobs:
       - name: Save internal package artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: Desk108-Store-MSIX-unsigned-candidate
+          name: Desk108-v04-Store-MSIX-unsigned-candidate
           path: desk108-next/store-msix/dist/
           if-no-files-found: error
           retention-days: 7
@@ -63,11 +65,15 @@ jobs:
           node "$RUNNER_TEMP/desk108-browser-tools/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Exercise workbook and capture real screenshots
         shell: bash
-        run: NODE_PATH="$RUNNER_TEMP/desk108-browser-tools/node_modules" node desk108-next/store-listing/capture.cjs
+        run: |
+          set -euo pipefail
+          export NODE_PATH="$RUNNER_TEMP/desk108-browser-tools/node_modules"
+          node desk108-next/store-listing/capture.cjs
+          node desk108-next/store-listing/capture-docmind.cjs
       - name: Upload workspace screenshots for review
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           path: desk108-next/store-listing/screenshots/*.png
-          name: Desk108-Workspace-Screenshots
+          name: Desk108-v04-Workspace-Screenshots
           if-no-files-found: error
           retention-days: 7
