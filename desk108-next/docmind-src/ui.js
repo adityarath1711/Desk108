@@ -17,7 +17,24 @@ function changed(){revision++;dirty=true;checkpoint();update();clearTimeout(savi
 function setDoc(s,{resetHistory=false}={}){editor.innerHTML=DocFiles.sanitize(s.html)||'<p><br></p>';title.value=s.title;savedRange=null;selectionText='';pending=null;$('result').replaceChildren();if(resetHistory){history=[];historyAt=-1;checkpoint()}revision++;update();persist()}
 function historyMove(step){let n=historyAt+step;if(n<0||n>=history.length)return;historyAt=n;let s=history[n];setDoc(s);dirty=true;toast(step<0?'Undone':'Redone')}
 function command(cmd,val=null,range=savedRange){restore(range);document.execCommand(cmd,false,val);remember();changed()}
-function insert(html,atEnd=false,range=savedRange){let clean=DocFiles.sanitize(html);if(atEnd){let r=document.createRange();r.selectNodeContents(editor);r.collapse(false);restore(r)}else restore(range);document.execCommand('insertHTML',false,clean);remember();changed()}
+function insert(html,atEnd=false,range=savedRange){
+ let clean=DocFiles.sanitize(html),template=document.createElement('template');template.innerHTML=clean;
+ // Insert tables as independent document blocks. Browser insertHTML can nest a
+ // table in the preceding list item when the caret is at the document end.
+ // Appended assistant summaries/revisions also remain separate top-level blocks.
+ if(atEnd||template.content.firstElementChild?.tagName==='TABLE'){
+  let before=null;
+  if(!atEnd&&range&&editor.contains(range.endContainer)){
+   if(range.endContainer===editor)before=editor.childNodes[range.endOffset]||null;
+   else{let top=range.endContainer;while(top.parentNode!==editor)top=top.parentNode;before=top.nextSibling}
+  }
+  let last=template.content.lastChild;
+  if(!last)return;
+  editor.insertBefore(template.content,before);
+  const caret=document.createRange();caret.setStartAfter(last);caret.collapse(true);restore(caret);remember();changed();return
+ }
+ restore(range);document.execCommand('insertHTML',false,clean);remember();changed()
+}
 function filename(ext){return (title.value.trim()||'Untitled document').replace(/[<>:"/\\|?*\u0000-\u001f]/g,'-').slice(0,80)+ext}
 function download(blob,ext){let u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=filename(ext);document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
 function nativeSave(){let s=safeSnapshot();download(new Blob([DocFiles.native(s.title,s.html)],{type:'application/json'}),'.docmind');dirty=false;persist();toast('Native document saved.')}

@@ -1,0 +1,9 @@
+Desk 108 v0.4 build correction
+
+Extract this ZIP and upload only the desk108-next folder at the ROOT of the existing GitHub repository. The five included files replace existing matching paths. Do not delete any other repository files. The Store workflow stays the same.
+
+Commit message: Fix DocMind UTF-8 build and DOCX table round-trip
+
+Start a NEW manual run of Desk 108 Store MSIX Candidate v0.4 from main after committing. Do not use Re-run jobs from the failed older commit. Leave identity inputs blank for a development build.
+
+The Windows encoding defect was fixed and verified with simulated CP1252; the DOCX serializer was tested with a structural fixture. All prior local calculation and licensing tests passed. Browser round-trip and Windows compilation must be verified by GitHub Actions; no tests were removed. No website, price, icon or licensing changes.

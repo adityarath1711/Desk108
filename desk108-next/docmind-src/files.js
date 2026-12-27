@@ -22,10 +22,42 @@ function rgb(v){let m=String(v||'').match(/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+
 function props(node,st){let t=node.tagName,s=node.style||{},p={...st};if(/^(B|STRONG)$/.test(t)||s.fontWeight==='bold'||+s.fontWeight>=600)p.bold=true;if(/^(I|EM)$/.test(t)||s.fontStyle==='italic')p.italic=true;if(t==='U'||s.textDecoration?.includes('underline'))p.underline=true;if(/^(S|STRIKE)$/.test(t)||s.textDecoration?.includes('line-through'))p.strike=true;if(s.fontSize){let n=parseFloat(s.fontSize)*(s.fontSize.endsWith('px')?.75:1);if(n>=6&&n<=52)p.size=Math.round(n*2)}let face=fontOk(s.fontFamily||node.getAttribute('face'));if(face)p.font=face;if(t==='FONT'&&/^[1-7]$/.test(node.getAttribute('size')||''))p.size=[16,20,24,28,36,48,72][+node.getAttribute('size')-1];let c=rgb(s.color||node.getAttribute('color'));if(c)p.color=c;return p}
 function runText(s,p){let r=(p.font?'<w:rFonts w:ascii="'+wEsc(p.font)+'" w:hAnsi="'+wEsc(p.font)+'"/>':'')+(p.bold?'<w:b/>':'')+(p.italic?'<w:i/>':'')+(p.strike?'<w:strike/>':'')+(p.color?'<w:color w:val="'+p.color+'"/>':'')+(p.size?'<w:sz w:val="'+p.size+'"/>':'')+(p.underline?'<w:u w:val="single"/>':'');return '<w:r>'+(r?'<w:rPr>'+r+'</w:rPr>':'')+'<w:t xml:space="preserve">'+wEsc(s)+'</w:t></w:r>'}
 function runs(nodes,p={}){return [...nodes].map(n=>{if(n.nodeType===3)return runText(n.nodeValue,p);if(n.nodeType!==1)return '';if(n.tagName==='BR')return '<w:r><w:br/></w:r>';if(n.tagName==='IMG')return runText('[Image retained in the DocMind original]',p);return runs(n.childNodes,props(n,p))}).join('')}
-function paragraph(n,extra=''){let h=/^H[1-6]$/.test(n.tagName)?'<w:pStyle w:val="Heading'+n.tagName[1]+'"/>':'',a=n.style?.textAlign,align=['left','right','center','justify'].includes(a)?'<w:jc w:val="'+(a==='justify'?'both':a)+'"/>':'';return '<w:p>'+(h||align||extra?'<w:pPr>'+h+extra+align+'</w:pPr>':'')+runs(n.childNodes,props(n,{}))+'</w:p>'}
-function tableXml(n){let rows=[...n.querySelectorAll('tr')].filter(r=>r.closest('table')===n).slice(0,200);return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders><w:top w:val="single" w:sz="4" w:color="B8CBE1"/><w:left w:val="single" w:sz="4" w:color="B8CBE1"/><w:bottom w:val="single" w:sz="4" w:color="B8CBE1"/><w:right w:val="single" w:sz="4" w:color="B8CBE1"/><w:insideH w:val="single" w:sz="4" w:color="B8CBE1"/><w:insideV w:val="single" w:sz="4" w:color="B8CBE1"/></w:tblBorders></w:tblPr><w:tblGrid>'+Array.from({length:Math.max(1,...rows.map(r=>r.cells.length))},()=>'<w:gridCol w:w="2000"/>').join('')+'</w:tblGrid>'+rows.map(r=>'<w:tr>'+[...r.cells].map(c=>'<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr><w:p>'+runs(c.childNodes,{bold:c.tagName==='TH'})+'</w:p></w:tc>').join('')+'</w:tr>').join('')+'</w:tbl>'}
-function blocks(nodes){let out='',inline=[];function flush(){if(inline.length){out+='<w:p>'+runs(inline)+'</w:p>';inline=[]}}for(let n of nodes){if(n.nodeType===1&&['P','H1','H2','H3','H4','H5','H6','BLOCKQUOTE','DIV','UL','OL','TABLE'].includes(n.tagName)){flush();if(n.tagName==='TABLE')out+=tableXml(n);else if(n.tagName==='UL'||n.tagName==='OL'){for(let li of n.children)if(li.tagName==='LI')out+=paragraph(li,'<w:numPr><w:ilvl w:val="0"/><w:numId w:val="'+(n.tagName==='UL'?1:2)+'"/></w:numPr>')}else if(n.tagName==='DIV'&&[...n.children].some(c=>/^(P|DIV|H[1-6]|TABLE|UL|OL)$/.test(c.tagName)))out+=blocks(n.childNodes);else out+=paragraph(n)}else inline.push(n)}flush();return out||'<w:p/>'}
-function exportDocx(html){let d=document.createElement('div');d.innerHTML=sanitize(html);let body=blocks(d.childNodes),entries={};
+// Serialize mixed flow content recursively instead of flattening structural
+// descendants into text runs. In particular, a table inside a list item or
+// browser-created wrapper must still produce a distinct w:tbl in the DOCX.
+const blockTags=new Set(['P','H1','H2','H3','H4','H5','H6','BLOCKQUOTE','DIV','UL','OL','LI','TABLE']);
+const blockSelector=[...blockTags].map(x=>x.toLowerCase()).join(',');
+function paragraphMarkup(nodes,style,extra,format){
+ let pPr=style||'',num=extra||'',a=format||'';
+ return '<w:p>'+(pPr||num||a?'<w:pPr>'+pPr+num+a+'</w:pPr>':'')+nodes+'</w:p>'
+}
+function paragraph(n,extra='',inherited={}){
+ let h=/^H[1-6]$/.test(n.tagName)?'<w:pStyle w:val="Heading'+n.tagName[1]+'"/>':'',a=n.style?.textAlign,align=['left','right','center','justify'].includes(a)?'<w:jc w:val="'+(a==='justify'?'both':a)+'"/>':'';
+ return blocks(n.childNodes,props(n,inherited),{style:h,extra,align,empty:true})
+}
+function tableXml(n){
+ let rows=[...n.querySelectorAll('tr')].filter(r=>r.closest('table')===n).slice(0,200);
+ if(!rows.length)return '<w:p/>';
+ return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders><w:top w:val="single" w:sz="4" w:color="B8CBE1"/><w:left w:val="single" w:sz="4" w:color="B8CBE1"/><w:bottom w:val="single" w:sz="4" w:color="B8CBE1"/><w:right w:val="single" w:sz="4" w:color="B8CBE1"/><w:insideH w:val="single" w:sz="4" w:color="B8CBE1"/><w:insideV w:val="single" w:sz="4" w:color="B8CBE1"/></w:tblBorders></w:tblPr><w:tblGrid>'+Array.from({length:Math.max(1,...rows.map(r=>r.cells.length))},()=>'<w:gridCol w:w="2000"/>').join('')+'</w:tblGrid>'+rows.map(r=>'<w:tr>'+[...r.cells].map(c=>{let content=blocks(c.childNodes,props(c,{bold:c.tagName==='TH'}),{empty:true});if(content.endsWith('</w:tbl>'))content+='<w:p/>';return '<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>'+content+'</w:tc>'}).join('')+'</w:tr>').join('')+'</w:tbl>'
+}
+function blocks(nodes,inherited={},options={}){
+ let out='',inline=[],extra=options.extra||'';
+ function flush(){if(inline.length){out+=paragraphMarkup(runs(inline,inherited),options.style,extra,options.align);inline=[];extra=''}}
+ for(let n of nodes){
+  if(n.nodeType===1&&(blockTags.has(n.tagName)||n.querySelector(blockSelector))){
+   flush();
+   if(n.tagName==='TABLE'){out+=tableXml(n);extra=''}
+   else if(n.tagName==='UL'||n.tagName==='OL'){
+    for(let li of n.children)if(li.tagName==='LI')out+=paragraph(li,'<w:numPr><w:ilvl w:val="0"/><w:numId w:val="'+(n.tagName==='UL'?1:2)+'"/></w:numPr>',inherited);
+    extra=''
+   }else if(blockTags.has(n.tagName)){out+=paragraph(n,extra,inherited);extra=''}
+   else{out+=blocks(n.childNodes,props(n,inherited),{...options,extra,empty:false});extra=''}
+  }else inline.push(n)
+ }
+ flush();if(!out&&options.empty)out=paragraphMarkup('',options.style,extra,options.align);
+ return out
+}
+function exportDocx(html){let d=document.createElement('div');d.innerHTML=sanitize(html);let body=blocks(d.childNodes,{}, {empty:true}),entries={};
  entries['[Content_Types].xml']=decl+'<Types xmlns="'+CT+'"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>';
  entries['_rels/.rels']=decl+'<Relationships xmlns="'+PKG+'"><Relationship Id="rId1" Type="'+R+'/officeDocument" Target="word/document.xml"/></Relationships>';
  entries['word/_rels/document.xml.rels']=decl+'<Relationships xmlns="'+PKG+'"><Relationship Id="rId1" Type="'+R+'/styles" Target="styles.xml"/><Relationship Id="rId2" Type="'+R+'/numbering" Target="numbering.xml"/></Relationships>';
@@ -37,6 +69,20 @@ function xml(s){if(typeof s!=='string'||/<!DOCTYPE|<!ENTITY/i.test(s))throw Erro
 const child=(n,k)=>[...(n?.children||[])].find(x=>x.namespaceURI===W&&x.localName===k), val=(n,k='val')=>n?.getAttributeNS(W,k)||'', on=n=>!!n&&!['0','false','off','none'].includes(val(n));
 function readRun(r){let p=child(r,'rPr'),s=[...r.children].filter(x=>x.namespaceURI===W).map(x=>x.localName==='t'?esc(x.textContent):x.localName==='br'?'<br>':x.localName==='tab'?'&nbsp;&nbsp;&nbsp;&nbsp;':'').join('');if(on(child(p,'b')))s='<strong>'+s+'</strong>';if(on(child(p,'i')))s='<em>'+s+'</em>';if(on(child(p,'u')))s='<u>'+s+'</u>';if(on(child(p,'strike')))s='<s>'+s+'</s>';let styles=[],c=val(child(p,'color')),sz=+val(child(p,'sz')),f=fontOk(val(child(p,'rFonts'),'ascii'));if(/^[0-9a-f]{6}$/i.test(c))styles.push('color:#'+c);if(sz>=12&&sz<=104)styles.push('font-size:'+(sz/2)+'pt');if(f)styles.push('font-family:'+f);return styles.length?'<span style="'+styles.join(';')+'">'+s+'</span>':s}
 function readP(n){let p=child(n,'pPr'),style=val(child(p,'pStyle')),h=/^Heading([1-6])$/i.exec(style),tag=h?'h'+h[1]:'p',a=val(child(p,'jc')),s=[...n.children].map(x=>x.namespaceURI===W&&x.localName==='r'?readRun(x):x.namespaceURI===W&&x.localName==='hyperlink'?[...x.children].filter(y=>y.localName==='r'&&y.namespaceURI===W).map(readRun).join(''):'').join('');if(child(p,'numPr'))s='• '+s;return '<'+tag+(['left','center','right','both'].includes(a)?' style="text-align:'+(a==='both'?'justify':a)+'"':'')+'>'+(s||'<br>')+'</'+tag+'>'}
-async function importDocx(buffer){let files=await DocZip.unzip(buffer),d=xml(files['word/document.xml']),body=child(d.documentElement,'body');if(!body)throw Error('Missing Word document body');let html=[];for(let n of body.children){if(n.namespaceURI!==W)continue;if(n.localName==='p')html.push(readP(n));if(n.localName==='tbl'){let rows=[...n.children].filter(x=>x.namespaceURI===W&&x.localName==='tr').slice(0,200);html.push('<table><tbody>'+rows.map(row=>'<tr>'+[...row.children].filter(x=>x.namespaceURI===W&&x.localName==='tc').slice(0,30).map(c=>'<td>'+[...c.children].filter(x=>x.namespaceURI===W&&x.localName==='p').map(readP).join('')+'</td>').join('')+'</tr>').join('')+'</tbody></table>')}}return sanitize(html.join(''))}
+function readBlocks(node,depth=0){
+ if(depth>32)throw Error('Document table nesting exceeds the preview limit.');
+ let html=[];
+ for(let n of node.children){
+  if(n.namespaceURI!==W)continue;
+  if(n.localName==='p')html.push(readP(n));
+  if(n.localName==='tbl'){
+   let rows=[...n.children].filter(x=>x.namespaceURI===W&&x.localName==='tr').slice(0,200);
+   html.push('<table><tbody>'+rows.map(row=>'<tr>'+[...row.children].filter(x=>x.namespaceURI===W&&x.localName==='tc').slice(0,30).map(c=>'<td>'+readBlocks(c,depth+1)+'</td>').join('')+'</tr>').join('')+'</tbody></table>')
+  }
+ }
+ return html.join('')
+}
+async function importDocx(buffer){let files=await DocZip.unzip(buffer),d=xml(files['word/document.xml']),body=child(d.documentElement,'body');if(!body)throw Error('Missing Word document body');return sanitize(readBlocks(body))}
+
 return {sanitize,toText,native,readNative,exportDocx,importDocx};
 })();
