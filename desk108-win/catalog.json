@@ -1,0 +1,13 @@
+{
+  "suite": "Desk 108",
+  "manager_version": "0.1.0",
+  "distribution": "embedded offline development catalog",
+  "apps": [
+    {"id":"sheetmind","name":"SheetMind AI","category":"SPREADSHEETS","description":"Workbooks, calculations and local AI.","short":"S","color":"#087D59","version":"0.2.0","availability":"bundled","package":"SheetMind AI 0.2 x64"},
+    {"id":"mailmind","name":"MailMind AI","category":"EMAIL","description":"Intelligent email and reply management.","short":"M","color":"#2373C5","availability":"web","detail":"Web application • mailmindai.online"},
+    {"id":"docmind","name":"DocMind AI","category":"DOCUMENTS","description":"Write, edit and format documents.","short":"D","color":"#4269AF","availability":"planned","detail":"Planned"},
+    {"id":"slidemind","name":"SlideMind AI","category":"PRESENTATIONS","description":"Design and present visual reports.","short":"P","color":"#BA632D","availability":"planned","detail":"Planned"},
+    {"id":"crmmind","name":"CRMMind AI","category":"CUSTOMER MANAGEMENT","description":"Manage leads and relationships.","short":"C","color":"#15858B","availability":"planned","detail":"Planned"},
+    {"id":"erpmind","name":"ERPMind AI","category":"BUSINESS OPERATIONS","description":"Manage inventory and operations.","short":"E","color":"#7758B7","availability":"planned","detail":"Planned"}
+  ]
+}

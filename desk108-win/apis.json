@@ -1,0 +1,8 @@
+{
+ "KERNEL32.dll":["GetModuleFileNameW","GetFileAttributesW","CreateDirectoryW","CreateFileW","WriteFile","ReadFile","GetFileSizeEx","CloseHandle","GetLastError","DeleteFileW","RemoveDirectoryW","CopyFileW","GetCommandLineW","ExitProcess","Sleep","GetTempPathW","GetCurrentProcessId","CreateProcessW","MoveFileExW","GetModuleHandleW","CreateMutexW","ReleaseMutex"],
+ "USER32.dll":["MessageBoxW","RegisterClassExW","CreateWindowExW","DefWindowProcW","ShowWindow","UpdateWindow","GetMessageW","TranslateMessage","DispatchMessageW","PostQuitMessage","BeginPaint","EndPaint","GetClientRect","FillRect","DrawTextW","InvalidateRect","MoveWindow","SetWindowTextW","EnableWindow","LoadIconW","LoadCursorW","GetSystemMetrics","SetTimer","KillTimer","SendMessageW","DrawIconEx","LoadImageW","SetFocus","IsDialogMessageW","DestroyWindow","SetForegroundWindow","FindWindowW"],
+ "GDI32.dll":["CreateSolidBrush","DeleteObject","SelectObject","CreateFontW","SetTextColor","SetBkMode","CreatePen","RoundRect","GetStockObject","Rectangle"],
+ "SHELL32.dll":["SHGetFolderPathW","ShellExecuteW"],
+ "OLE32.dll":["CoInitializeEx","CoCreateInstance","CoUninitialize"],
+ "ADVAPI32.dll":["RegCreateKeyExW","RegSetValueExW","RegCloseKey","RegDeleteKeyW"]
+}

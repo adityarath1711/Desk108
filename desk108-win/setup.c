@@ -1,0 +1,15 @@
+#include "common.h"
+extern const unsigned char payload_manager_start[],payload_manager_end[],payload_sheet_icon_start[],payload_sheet_icon_end[];
+static void remove_installed(){paths();CALL(Sleep,void,D)(650);int ok=delete_known(mmexe)&delete_known(mmicon);for(int k=0;k<8&&present(mmun);k++){if(delete_known(mmun))break;CALL(Sleep,void,D)(250);}ok=ok&&!present(mmun);if(ok){delete_shortcuts(L"Desk 108.lnk");CALL(RegDeleteKeyW,int,P,const W*)(HKCU,MANAGER_REG);CALL(RemoveDirectoryW,B,const W*)(mmdir);}box(NULL,ok?L"Desk 108 was uninstalled. Installed SheetMind and your workbooks have been preserved.":L"Some Desk 108 files are still in use. Close the manager and try uninstalling again.",ok?0x40:0x30);CALL(MoveFileExW,B,const W*,const W*,D)(self,NULL,4);CALL(ExitProcess,void,D)(ok?0:1);}
+static void start_remove(){if(box(NULL,L"Uninstall Desk 108? Your installed applications and workbooks will stay on this computer.",0x24)!=6)CALL(ExitProcess,void,D)(0);D n=CALL(GetTempPathW,D,D,W*)(N,temp);if(!n||n>=N)die(L"Cannot locate temporary folder.");path(stage,temp,L"Desk108-Uninstall-",N);add_decimal(stage,CALL(GetCurrentProcessId,D,void)(),N);append(stage,L".exe",N);if(!CALL(CopyFileW,B,const W*,const W*,B)(self,stage,1))die(L"Cannot prepare uninstaller.");if(!launch(stage,temp,L"--remove")){CALL(DeleteFileW,B,const W*)(stage);die(L"Cannot launch uninstaller.");}CALL(ExitProcess,void,D)(0);}
+void entry(void){modulepath();paths();W*line=CALL(GetCommandLineW,W*,void)();
+ if(option(line,L"--remove"))remove_installed();if(option(line,L"--uninstall"))start_remove();
+ copy(msg,L"Install Desk 108 0.1 for Windows?\r\n\r\nThe application manager and its offline SheetMind package will be installed in:\r\n",8192);append(msg,mmdir,8192);append(msg,L"\r\n\r\nSheetMind itself is optional and can be installed later in the manager. No administrator access, account or internet connection is required.",8192);if(box(NULL,msg,0x24)!=6)CALL(ExitProcess,void,D)(0);
+ if(!mkdirw(programroot)||!mkdirw(mmdir))die(L"Cannot create the Desk 108 folder.");
+ if(!stagefile(mmexe,payload_manager_start,payload_manager_end-payload_manager_start)||!stagefile(mmicon,payload_sheet_icon_start,payload_sheet_icon_end-payload_sheet_icon_start))die(L"Cannot install manager files. Close any running Desk 108 windows and try again.");
+ if(!equals(self,mmun)&&!CALL(CopyFileW,B,const W*,const W*,B)(self,mmun,0))die(L"Manager files were installed, but the uninstaller could not be copied.");
+ int sc=shortcuts(L"Desk 108.lnk",mmexe,mmdir,L"Desk 108 application manager");
+ int reg=register_uninstall(MANAGER_REG,L"Desk 108",L"0.1.0",mmdir,mmexe,mmun);
+ copy(msg,L"Desk 108 installed successfully.\r\n\r\n",8192);if(!sc||!reg)append(msg,L"One or more shortcuts or uninstall records could not be created; the manager is still available in the installation folder.\r\n\r\n",8192);append(msg,L"Open Desk 108 now?",8192);if(box(NULL,msg,0x24)==6&&!launch(mmexe,mmdir,L""))box(NULL,L"Unable to open Desk 108. Launch it using the Start menu.",0x30);
+ CALL(ExitProcess,void,D)(0);
+}

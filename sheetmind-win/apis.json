@@ -1,0 +1,7 @@
+{
+ "KERNEL32.dll":["GetModuleFileNameW","GetEnvironmentVariableW","GetFileAttributesW","CreateDirectoryW","CreateFileW","WriteFile","CloseHandle","GetLastError","DeleteFileW","RemoveDirectoryW","CopyFileW","GetCommandLineW","ExitProcess","Sleep","GetTempPathW","GetCurrentProcessId","WideCharToMultiByte","CreateProcessW","MoveFileExW"],
+ "USER32.dll":["MessageBoxW"],
+ "SHELL32.dll":["SHGetFolderPathW","ShellExecuteW"],
+ "OLE32.dll":["CoInitializeEx","CoCreateInstance","CoUninitialize"],
+ "ADVAPI32.dll":["RegCreateKeyExW","RegSetValueExW","RegCloseKey","RegDeleteKeyW"]
+}
