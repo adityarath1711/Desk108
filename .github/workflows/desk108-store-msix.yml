@@ -1,0 +1,73 @@
+name: Desk 108 Store MSIX Candidate
+on:
+  workflow_dispatch:
+    inputs:
+      package_name:
+        description: 'Exact Partner Center Identity Name (leave empty for development candidate)'
+        type: string
+        required: false
+      publisher:
+        description: 'Exact Partner Center Identity Publisher (leave empty for development candidate)'
+        type: string
+        required: false
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test SheetMind and offline license prototype
+        shell: pwsh
+        run: |
+          node desk108-next/sheetmind-src/test-engine.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node desk108-next/tests/security-and-assistant.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test desk108-next/licensing/entitlement.test.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Compile and package with Windows SDK (unsigned)
+        shell: pwsh
+        env:
+          STORE_PACKAGE_NAME: ${{ inputs.package_name }}
+          STORE_PUBLISHER: ${{ inputs.publisher }}
+        run: ./desk108-next/store-msix/build.ps1 -PackageName $env:STORE_PACKAGE_NAME -Publisher $env:STORE_PUBLISHER
+      - name: Save internal package artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Desk108-Store-MSIX-unsigned-candidate
+          path: desk108-next/store-msix/dist/
+          if-no-files-found: error
+          retention-days: 7
+  workspace-capture:
+    name: Offline UI tests and screenshot capture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Assemble local workspace
+        run: python3 desk108-next/store-msix/assemble.py
+      - name: Install pinned Playwright test tooling in runner temp
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/desk108-browser-tools" --no-save --no-package-lock --ignore-scripts playwright@1.62.1
+          node "$RUNNER_TEMP/desk108-browser-tools/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Exercise workbook and capture real screenshots
+        shell: bash
+        run: NODE_PATH="$RUNNER_TEMP/desk108-browser-tools/node_modules" node desk108-next/store-listing/capture.cjs
+      - name: Upload workspace screenshots for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: desk108-next/store-listing/screenshots/*.png
+          name: Desk108-Workspace-Screenshots
+          if-no-files-found: error
+          retention-days: 7
