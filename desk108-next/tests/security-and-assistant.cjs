@@ -1,0 +1,17 @@
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+const base=path.join(__dirname,'../sheetmind-src'),SM=require(path.join(base,'engine.js'));global.SM=SM;const Mind=require(path.join(base,'assistant.js'));
+const w=SM.sample(),s=w.sheets[1];
+SM.set(s,'B5','16640');let p=Mind.plan('Calculate compound interest rate using B2, B5 and B4 in B7',w,s,SM.range('A1'));assert(p.ops,JSON.stringify(p));Mind.apply(w,s,p);assert(Math.abs(SM.calculator(w).get(s,'B7')-.08)<1e-10);
+p=Mind.plan('Calculate EMI using B2, B3 and B4 in B8',w,s,SM.range('A1'));assert(p.ops,JSON.stringify(p));Mind.apply(w,s,p);assert(Math.abs(SM.calculator(w).get(s,'B8')-4522.7291456)<.001);
+assert.equal(SM.safeCSV([['=1+2',' +1','@bad',-5,'safe']]),"'=1+2,' +1,'@bad,-5,safe");
+assert(SM.exportableFormula('=SUM(B2:B4)',w));assert(!SM.exportableFormula('=WEBSERVICE("example")',w));assert(!SM.exportableFormula("='[External.xlsx]Sheet1'!A1",w));
+SM.set(s,'C10','=WEBSERVICE("example")');
+const sandbox={SM,TextEncoder,TextDecoder,Blob,DataView,Uint8Array,Map,Set,Array,Math,Number,JSON,Response,DecompressionStream,console};vm.createContext(sandbox);vm.runInContext(fs.readFileSync(path.join(base,'files.js'),'utf8')+'\nglobalThis.F=Files;',sandbox);
+(async()=>{const f=sandbox.F;let out=await f.exportXlsx(w).arrayBuffer(),parts=await f.unzip(out);assert(parts['xl/worksheets/sheet2.xml'].includes('<f>'));assert(!parts['xl/worksheets/sheet2.xml'].includes('<f>WEBSERVICE'));assert(parts['xl/worksheets/sheet2.xml'].includes('=WEBSERVICE'));let tampered=Uint8Array.from(new Uint8Array(out));tampered[80]^=1;await assert.rejects(()=>f.unzip(tampered.buffer));const d=new Uint8Array(22);await assert.rejects(()=>f.unzip(d.buffer));
+ const sample=await f.zip({'xl/test.xml':'hello'}).arrayBuffer();const z=new Uint8Array(sample),view=new DataView(z.buffer);const start=view.getUint32(z.length-22+16,true);view.setUint32(start+24,1,true);await assert.rejects(()=>f.unzip(z.buffer));
+ const compressed=require('node:zlib').deflateRawSync(Buffer.alloc(100000,65)),name=Buffer.from('xl/test.xml'),local=Buffer.alloc(30+name.length),central=Buffer.alloc(46+name.length),end=Buffer.alloc(22);
+ local.writeUInt32LE(0x04034b50);local.writeUInt16LE(20,4);local.writeUInt16LE(8,8);local.writeUInt32LE(compressed.length,18);local.writeUInt32LE(1,22);local.writeUInt16LE(name.length,26);name.copy(local,30);
+ central.writeUInt32LE(0x02014b50);central.writeUInt16LE(20,4);central.writeUInt16LE(20,6);central.writeUInt16LE(8,10);central.writeUInt32LE(compressed.length,20);central.writeUInt32LE(1,24);central.writeUInt16LE(name.length,28);name.copy(central,46);
+ end.writeUInt32LE(0x06054b50);end.writeUInt16LE(1,8);end.writeUInt16LE(1,10);end.writeUInt32LE(central.length,12);end.writeUInt32LE(local.length+compressed.length,16);
+ const bomb=Uint8Array.from(Buffer.concat([local,compressed,central,end]));await assert.rejects(()=>f.unzip(bomb.buffer),/decompression exceeds limit/);
+ console.log('PASS: compound-rate and EMI, CSV neutralization, unsafe formula preservation as text, ZIP corruption and false-size/deflate expansion rejection.');})().catch(e=>{console.error(e);process.exitCode=1});

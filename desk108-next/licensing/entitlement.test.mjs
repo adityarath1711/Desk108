@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {generateKeyPairSync,randomUUID} from 'node:crypto';
+import {issueOfflineLicense} from './issue.server.mjs';import {verifyOffline,MAX_OFFLINE_SECONDS} from './verify.mjs';
+const key=generateKeyPairSync('ec',{namedCurve:'prime256v1'}),other=generateKeyPairSync('ec',{namedCurve:'prime256v1'}),publicSPKI=key.publicKey.export({type:'spki',format:'der'}),otherSPKI=other.publicKey.export({type:'spki',format:'der'});
+const now=1798387200,device=randomUUID(),entitlement={product:'desk108',status:'active',paymentVerified:true,accountId:randomUUID(),paidUntil:now+30*86400};
+const issue=(changes={},otherDevice=device)=>issueOfflineLicense({privateKey:key.privateKey,entitlement:{...entitlement,...changes},device:otherDevice,now});
+const verify=(token,changes={})=>verifyOffline(token,changes.key??publicSPKI,changes.device??device,changes.now??now,changes.last??0);
+test('paid license works offline, expires within seven days',async()=>{const r=await verify(issue());assert.equal(r.ok,true);assert.equal(r.expires,now+MAX_OFFLINE_SECONDS);assert.equal(r.subject,entitlement.accountId)});
+test('never grants beyond paid period',async()=>{assert.equal((await verify(issue({paidUntil:now+60}))).expires,now+60)});
+test('unverified expired or unrelated subscriptions rejected before signing',()=>{for(const c of [{paymentVerified:false},{status:'cancelled'},{paidUntil:now},{product:'mailmind'},{accountId:'bad'}])assert.throws(()=>issue(c))});
+test('wrong key, wrong device, expiry, changed signature or payload, clock rollback denied',async()=>{const token=issue();const [p,b,s]=token.split('.');const changed=p+'.'+Buffer.from(JSON.stringify({...JSON.parse(Buffer.from(b,'base64url')),exp:now+MAX_OFFLINE_SECONDS+100})).toString('base64url')+'.'+s;for(const [t,c] of [[token,{key:otherSPKI}],[token,{device:randomUUID()}],[token,{now:now+MAX_OFFLINE_SECONDS}],[changed,{}],[p+'.'+b+'.'+(s[0]==='A'?'B':'A')+s.slice(1),{}],[token,{last:now+301}],[token+'.extra',{}]])assert.equal((await verify(t,c)).ok,false)});
