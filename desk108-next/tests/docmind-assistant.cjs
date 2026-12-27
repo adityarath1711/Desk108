@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),D=require('../docmind-src/assistant.js');
+let p=D.plan('Draft a project proposal for a website redesign','','');assert.equal(p.kind,'insert');assert.match(p.html,/website redesign/i);assert.match(p.html,/\[Verified costs and assumptions\]/);
+p=D.plan('Create a business letter about <script>alert(1)</script>','','');assert.match(p.html,/&lt;script&gt;/);assert(!p.html.includes('<script>'));
+p=D.plan('Create a 4 x 3 table','','');assert.equal((p.html.match(/<tr>/g)||[]).length,4);assert.equal((p.html.match(/<td>/g)||[]).length,12);assert(D.plan('Create a 31 x 3 table','','').error);
+p=D.plan('Summarize this document in 2 points','','The project is on schedule. The team reviewed the project. The budget was verified. The client approved the project.');assert.equal(p.kind,'insertEnd');assert.equal((p.html.match(/<li>/g)||[]).length,2);
+p=D.plan('Proofread this document','','we recieved teh report.  it was sucessful.');assert.equal(p.kind,'appendRevision');assert.match(p.html,/We received the report/);assert.match(D.proof('we recieved teh report.  it was sucessful.'),/^We received the report\./);
+p=D.plan('Make concise','In order to utilize resources, please be advised that we will start now.','');assert.equal(p.kind,'appendRevision');assert.match(p.html,/To use resources/);
+p=D.plan('Make selected text bold','text','');assert.equal(p.kind,'format');assert.equal(p.command,'bold');assert(D.plan('Make selected text bold','','whole document').error);
+assert.match(D.plan('Count words','three simple words','').info,/3 words/);assert(D.plan('What is weather today?','','').error);assert(D.plan('Summary','','').error);
+console.log('PASS: DocMind offline template, escaped content, table bounds, extractive summary, spelling, concise revision, selected formatting, word count and unsupported input.');

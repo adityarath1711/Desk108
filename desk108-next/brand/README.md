@@ -1,0 +1,3 @@
+# Application icons
+The user-provided watermark-free DocMind and SheetMind WebP files were converted without redrawing the designs. Very low-alpha border speckles were cleared, transparent margins trimmed, and the artwork centered before resizing. Both Windows ICOs include 16, 24, 32, 48, 64, 96, 128 and 256 px images; 512 px transparent PNGs and 128 px WebP web assets are included. The two .ico files are shipped as native launcher buttons. Store listing images are 300 px PNGs; desktop editor assets use 256 px PNGs. SheetMind source calculations are unchanged.
+Before public release, confirm third-party brand permissions and avoid confusion with Microsoft's products.

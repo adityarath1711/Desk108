@@ -15,29 +15,54 @@ internal static class Program
 }
 internal sealed class Workspace : Form
 {
-    private const string Host = "sheetmind.desk108.example";
-    private const string Home = "https://sheetmind.desk108.example/index.html";
+    private const string SheetHost = "sheetmind.desk108.example";
+    private const string DocHost = "docmind.desk108.example";
+    private const string SheetHome = "https://" + SheetHost + "/index.html";
+    private const string DocHome = "https://" + DocHost + "/docmind.html";
     private readonly WebView2 web = new() { Dock = DockStyle.Fill };
     private readonly Label status = new() { Text = "Starting local workspace…", Dock = DockStyle.Bottom, Height = 28, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10,0,0,0) };
+    private readonly FlowLayoutPanel apps = new() { Dock=DockStyle.Top, Height=54, BackColor=Color.FromArgb(240,245,251), WrapContents=false, Padding=new Padding(8,4,4,2) };
+    private readonly Button sheetButton = new() { Text="SheetMind AI", AutoSize=true, Height=44, FlatStyle=FlatStyle.Flat, TextImageRelation=TextImageRelation.ImageBeforeText, Enabled=false };
+    private readonly Button docButton = new() { Text="DocMind AI", AutoSize=true, Height=44, FlatStyle=FlatStyle.Flat, TextImageRelation=TextImageRelation.ImageBeforeText, Enabled=false };
     public Workspace()
     {
         Text = "Desk 108 — SheetMind AI";
-        Width = 1440; Height = 900; MinimumSize = new Size(850,600);
-        BackColor = Color.White; Controls.Add(web); Controls.Add(status);
+        Width = 1500; Height = 960; MinimumSize = new Size(850,600);
+        BackColor = Color.White;
+        apps.Controls.Add(new Label {Text="Desk 108", AutoSize=false, Width=112, Height=40, TextAlign=ContentAlignment.MiddleCenter, Font=new Font("Segoe UI",14,FontStyle.Bold), ForeColor=Color.FromArgb(22,57,112)});
+        apps.Controls.Add(sheetButton); apps.Controls.Add(docButton);
+        LoadIcon(sheetButton,"SheetMind.ico"); LoadIcon(docButton,"DocMind.ico");
+        sheetButton.Click += (_, _) => SwitchTo(SheetHome);
+        docButton.Click += (_, _) => SwitchTo(DocHome);
+        Controls.Add(web); Controls.Add(status); Controls.Add(apps);
         Shown += async (_, _) => await StartAsync();
     }
+    private static void LoadIcon(Button button,string name)
+    {
+        try { using var icon = new Icon(Path.Combine(AppContext.BaseDirectory,"Icons",name),new Size(32,32)); button.Image=icon.ToBitmap(); }
+        catch (Exception) { /* A missing icon must not prevent launching the editor. */ }
+    }
+    private static bool IsHome(string uri) => String.Equals(uri,SheetHome,StringComparison.Ordinal)||String.Equals(uri,DocHome,StringComparison.Ordinal);
     private static bool LocalWebResource(string input)
     {
-        if (input.StartsWith("blob:https://" + Host + "/", StringComparison.Ordinal)) return true;
+        if (input.StartsWith("blob:https://" + SheetHost + "/", StringComparison.Ordinal)||input.StartsWith("blob:https://" + DocHost + "/", StringComparison.Ordinal)) return true;
         if (input.StartsWith("data:", StringComparison.Ordinal)) return true;
-        return Uri.TryCreate(input, UriKind.Absolute, out var u) && u.Scheme == "https" && u.Host == Host && u.IsDefaultPort && string.IsNullOrEmpty(u.UserInfo);
+        return IsHome(input);
+    }
+    private void SwitchTo(string home)
+    {
+        var core=web.CoreWebView2;
+        if(core is null || !IsHome(home)) return;
+        if(String.Equals(core.Source,home,StringComparison.Ordinal)) return;
+        core.Navigate(home);
     }
     private async Task StartAsync()
     {
         try
         {
             string htmlFolder = Path.Combine(AppContext.BaseDirectory,"Web");
-            if (!File.Exists(Path.Combine(htmlFolder,"index.html"))) throw new FileNotFoundException("Bundled workspace missing.");
+            if (!File.Exists(Path.Combine(htmlFolder,"index.html"))||!File.Exists(Path.Combine(htmlFolder,"docmind.html"))) throw new FileNotFoundException("Bundled workspace missing.");
+            // Preserve the previous SheetMind origin and profile so its local workbooks remain available.
             string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MailMindAI","Desk108StorePreview","WebView2");
             Directory.CreateDirectory(local);
             var env = await CoreWebView2Environment.CreateAsync(userDataFolder: local);
@@ -50,8 +75,9 @@ internal sealed class Workspace : Form
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.IsPasswordAutosaveEnabled = false;
             core.Settings.IsGeneralAutofillEnabled = false;
-            core.SetVirtualHostNameToFolderMapping(Host,htmlFolder,CoreWebView2HostResourceAccessKind.DenyCors);
-            core.NavigationStarting += (_, e) => { if (!String.Equals(e.Uri,Home,StringComparison.Ordinal)) e.Cancel=true; };
+            core.SetVirtualHostNameToFolderMapping(SheetHost,htmlFolder,CoreWebView2HostResourceAccessKind.DenyCors);
+            core.SetVirtualHostNameToFolderMapping(DocHost,htmlFolder,CoreWebView2HostResourceAccessKind.DenyCors);
+            core.NavigationStarting += (_, e) => { if (!IsHome(e.Uri)) e.Cancel=true; };
             core.FrameNavigationStarting += (_, e) => e.Cancel=true;
             core.NewWindowRequested += (_,e) => e.Handled=true;
             core.PermissionRequested += (_,e) => e.State=CoreWebView2PermissionState.Deny;
@@ -62,11 +88,19 @@ internal sealed class Workspace : Form
             };
             core.DownloadStarting += (_,e) => {
                 var ext=Path.GetExtension(e.ResultFilePath);
-                if (!new[]{".sheetmind",".xlsx",".csv"}.Contains(ext,StringComparer.OrdinalIgnoreCase)) { e.Cancel=true; return; }
-                // User retains control of the standard WebView2 download UI.
+                if (!new[]{".sheetmind",".xlsx",".csv",".docmind",".docx",".txt",".html"}.Contains(ext,StringComparer.OrdinalIgnoreCase)) { e.Cancel=true; return; }
+                // Standard download controls let the user choose the destination.
             };
-            core.NavigationCompleted += (_,e) => status.Text=e.IsSuccess ? "Offline workspace • Export important workbooks before uninstalling or resetting." : "Could not open the bundled workspace.";
-            core.Navigate(Home);
+            core.NavigationCompleted += (_,e) => {
+                if(!e.IsSuccess){status.Text="Could not open the bundled workspace.";return;}
+                bool doc=String.Equals(core.Source,DocHome,StringComparison.Ordinal);
+                Text="Desk 108 — "+(doc?"DocMind AI":"SheetMind AI");
+                sheetButton.BackColor=doc?Color.White:Color.FromArgb(213,234,253);
+                docButton.BackColor=doc?Color.FromArgb(213,234,253):Color.White;
+                status.Text="Offline workspace • Export important documents and workbooks before uninstalling or resetting.";
+            };
+            sheetButton.Enabled=true; docButton.Enabled=true;
+            core.Navigate(SheetHome);
         }
         catch (Exception)
         {

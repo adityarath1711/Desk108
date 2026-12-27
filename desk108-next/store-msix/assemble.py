@@ -17,3 +17,5 @@ assert h.count('<script>')==1
 sha=base64.b64encode(hashlib.sha256(script.encode('utf-8')).digest()).decode('ascii')
 h=h.replace("script-src 'unsafe-inline'",f"script-src 'sha256-{sha}'")
 out=here/'App/Web/index.html';out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(h.encode('utf-8'));print(f'Bundled {out.name}: {out.stat().st_size} bytes, SHA-256 {hashlib.sha256(out.read_bytes()).hexdigest()}')
+import runpy
+runpy.run_path(str(src.parent/'docmind-src/build.py'),run_name='__main__')
