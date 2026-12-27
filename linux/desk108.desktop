@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Desk 108
+Comment=Manage bundled Desk 108 applications
+Exec=/usr/bin/desk108
+Icon=desk108
+Terminal=false
+Categories=Office;
+StartupNotify=true

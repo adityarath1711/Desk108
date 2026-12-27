@@ -1,0 +1,73 @@
+#!/bin/sh
+# macOS app-bundle launcher; uses Apple's bundled native dialog tool.
+set -eu
+DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+CORE="$DIR/../Resources/common/desk108-core.sh"
+OSASCRIPT=/usr/bin/osascript
+notice(){
+  "$OSASCRIPT" - "$1" <<'APPLESCRIPT'
+on run argv
+  display dialog (item 1 of argv) with title "Desk 108" buttons {"OK"} default button "OK"
+end run
+APPLESCRIPT
+}
+confirm(){
+  "$OSASCRIPT" - "$1" <<'APPLESCRIPT'
+on run argv
+  try
+    display dialog (item 1 of argv) with title "Desk 108" buttons {"Cancel", "Continue"} default button "Continue" cancel button "Cancel"
+    return "yes"
+  on error number -128
+    return "no"
+  end try
+end run
+APPLESCRIPT
+}
+run_action(){
+  if message=$("$CORE" "$1" 2>&1); then notice "$message"; else notice "Operation failed: $message"; fi
+}
+while :; do
+  state=$("$CORE" status 2>&1) || { notice "$state"; exit 1; }
+  choice=$("$OSASCRIPT" - "$state" <<'APPLESCRIPT'
+on run argv
+  set currentState to item 1 of argv
+  set optionsList to {}
+  if currentState is "AVAILABLE" then
+    set end of optionsList to "Install SheetMind AI"
+  else if currentState is "INSTALLED" then
+    set end of optionsList to "Open SheetMind AI"
+    set end of optionsList to "Uninstall SheetMind AI"
+  else if currentState is "DIFFERENT" then
+    set end of optionsList to "Repair SheetMind AI"
+    set end of optionsList to "Uninstall SheetMind AI"
+  end if
+  set end of optionsList to "Verify bundled package"
+  set end of optionsList to "Open workbook folder"
+  set end of optionsList to "Other applications"
+  set end of optionsList to "About Desk 108"
+  set picked to choose from list optionsList with title "Desk 108 — Application Manager" with prompt ("SheetMind AI 0.2.0  |  " & currentState & return & "Offline development preview") OK button name "Select" cancel button name "Quit"
+  if picked is false then return ""
+  return item 1 of picked
+end run
+APPLESCRIPT
+) || exit 0
+  case "$choice" in
+    "Install SheetMind AI")
+      [ "$(confirm "Install the bundled SheetMind AI 0.2 on this Mac? No internet connection is required.")" = yes ] && run_action install;;
+    "Repair SheetMind AI")
+      [ "$(confirm "Back up the existing SheetMind application and replace it with the bundled build? Close SheetMind first.")" = yes ] && run_action repair;;
+    "Open SheetMind AI")
+      if message=$("$CORE" open 2>&1); then exit 0; else notice "$message"; fi;;
+    "Uninstall SheetMind AI")
+      [ "$(confirm "Remove SheetMind application files? Exported workbooks, backups and browser storage are preserved. Close the browser window first.")" = yes ] && run_action uninstall;;
+    "Verify bundled package") run_action verify;;
+    "Open workbook folder")
+      if message=$("$CORE" open-data 2>&1); then exit 0; else notice "$message"; fi;;
+    "Other applications")
+      notice "MailMind AI — web application\nDocMind AI — planned\nSlideMind AI — planned\nCRMMind AI — planned\nERPMind AI — planned";;
+    "About Desk 108")
+      notice "Desk 108 Manager 0.1.0. Unsigned development preview. No external AI APIs, sign-in, paid licensing or online updates. SheetMind requires an installed modern browser. Explicitly export your workbook files before clearing browser data.";;
+    "") exit 0;;
+    *) exit 1;;
+  esac
+done
