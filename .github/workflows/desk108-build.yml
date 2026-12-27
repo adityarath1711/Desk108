@@ -1,0 +1,186 @@
+name: Desk 108 Build and Test
+
+# Run on demand while this private repository is in development.
+on:
+  workflow_dispatch:
+    inputs:
+      macos_smoke:
+        description: 'Also test the install/repair/uninstall core on a macOS runner (uses additional minutes)'
+        type: boolean
+        default: false
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desk108-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and verify Windows, Linux and macOS packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          for cmd in gcc ld python3 node dpkg-deb zip tar sha256sum file; do
+            command -v "$cmd"
+          done
+          gcc --version | sed -n '1p'
+          node --version
+          python3 --version
+
+      - name: Test SheetMind calculations and offline assistant
+        run: node sheetmind-src/test-engine.js
+
+      - name: Rebuild Windows installers from source
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh sheetmind-win/build.sh
+          sh desk108-win/build.sh
+          file Desk108_Setup.exe SheetMind-AI-Setup-0.2-x64.exe
+
+      - name: Run Windows installer and manager simulation tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd sheetmind-win && gcc -O2 test_loader.c -o build/test_loader && ./build/test_loader)
+          (cd desk108-win && gcc -O2 test_loader.c -o build/test_loader && ./build/test_loader)
+
+      - name: Build and test Linux and macOS packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/desk108-cross/source"
+          mkdir -p "$stage" "$RUNNER_TEMP/desk108-cross/build"
+          cp -R common linux macos README.md build-packages.sh test-core.sh "$stage/"
+          # GitHub web uploads may not preserve executable permission bits.
+          chmod +x "$stage/common/desk108-core.sh" "$stage/linux/launch-desk108.sh" "$stage/macos/Desk108"
+          # Use the freshly generated SheetMind code on every platform.
+          sed 's/SheetMind AI 0.2 · Windows edition/SheetMind AI 0.2 · Offline edition/g' \
+            sheetmind-win/assets/SheetMind.html > "$stage/common/SheetMind.html"
+          sha256sum "$stage/common/SheetMind.html" | cut -d' ' -f1 > "$stage/common/SheetMind.sha256"
+          cd "$stage"
+          python3 -m py_compile linux/manager.py
+          sh -n common/desk108-core.sh
+          sh -n linux/launch-desk108.sh
+          sh -n macos/Desk108
+          sh test-core.sh
+          sh build-packages.sh
+
+      - name: Collect and verify unsigned packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp Desk108_Setup.exe SheetMind-AI-Setup-0.2-x64.exe dist/
+          cp "$RUNNER_TEMP/desk108-cross/packages/Desk108-Linux-0.1.0-all.deb" dist/
+          cp "$RUNNER_TEMP/desk108-cross/packages/Desk108-Linux-0.1.0-portable.tar.gz" dist/
+          cp "$RUNNER_TEMP/desk108-cross/packages/Desk108-macOS-0.1.0-universal.zip" dist/
+          dpkg-deb -f dist/Desk108-Linux-0.1.0-all.deb
+          dpkg-deb -x dist/Desk108-Linux-0.1.0-all.deb "$RUNNER_TEMP/desk108-deb-test"
+          python3 - <<'PY'
+          import hashlib, pathlib, plistlib, struct, tarfile, zipfile, os
+          p = pathlib.Path('dist')
+          for name in ('Desk108_Setup.exe', 'SheetMind-AI-Setup-0.2-x64.exe'):
+              data = (p / name).read_bytes()
+              assert data[:2] == b'MZ', name
+              offset = struct.unpack_from('<I', data, 0x3c)[0]
+              assert data[offset:offset+4] == b'PE\0\0', name
+              assert struct.unpack_from('<H', data, offset+4)[0] == 0x8664, name
+          deb = pathlib.Path(os.environ['RUNNER_TEMP']) / 'desk108-deb-test/usr/share/desk108/common'
+          payload = (deb / 'SheetMind.html').read_bytes()
+          expected_hash = hashlib.sha256(payload).hexdigest()
+          assert (deb / 'SheetMind.sha256').read_text().strip() == expected_hash
+          stage = pathlib.Path(os.environ['RUNNER_TEMP']) / 'desk108-cross/source/common'
+          assert (stage / 'SheetMind.html').read_bytes() == payload
+          with tarfile.open(p / 'Desk108-Linux-0.1.0-portable.tar.gz') as t:
+              assert t.extractfile('Desk108-Linux/common/SheetMind.html').read() == payload
+              assert t.extractfile('Desk108-Linux/common/SheetMind.sha256').read().decode().strip() == expected_hash
+              assert t.getmember('Desk108-Linux/launch-desk108.sh').mode & 0o111
+              assert t.getmember('Desk108-Linux/common/desk108-core.sh').mode & 0o111
+          prefix = 'Desk 108.app/Contents/'
+          with zipfile.ZipFile(p / 'Desk108-macOS-0.1.0-universal.zip') as z:
+              assert z.testzip() is None
+              plistlib.loads(z.read(prefix + 'Info.plist'))
+              assert z.read(prefix + 'Resources/common/SheetMind.html') == payload
+              assert z.read(prefix + 'Resources/common/SheetMind.sha256').decode().strip() == expected_hash
+              assert (z.getinfo(prefix + 'MacOS/Desk108').external_attr >> 16) & 0o111
+              assert (z.getinfo(prefix + 'Resources/common/desk108-core.sh').external_attr >> 16) & 0o111
+          print('PASS: Windows x64 PE headers, Linux and macOS structure, payload consistency and launcher permissions.')
+          PY
+          {
+            printf 'Desk 108 0.1.0 / SheetMind AI 0.2\n'
+            printf 'Source commit: %s\n' "$GITHUB_SHA"
+            printf 'UNSIGNED DEVELOPMENT PREVIEW - not production distribution.\n'
+            printf 'Windows tests use a Linux-based simulation harness; GUI execution is not tested.\n'
+            printf 'macOS package assembled on Linux; native smoke test is optional and separate.\n'
+          } > dist/BUILD-INFO.txt
+          (cd dist && sha256sum *.exe *.deb *.tar.gz *.zip BUILD-INFO.txt > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+
+      - name: Save downloadable build artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Desk108-unsigned-previews
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  macos-smoke:
+    name: Optional native macOS core smoke test
+    if: ${{ inputs.macos_smoke }}
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test native macOS core with an isolated home
+        shell: bash
+        run: |
+          set -euo pipefail
+          plutil -lint macos/Info.plist
+          sh -n macos/Desk108
+          sh -n common/desk108-core.sh
+          test_root=$(mktemp -d "$RUNNER_TEMP/desk108-mac.XXXXXX")
+          trap 'rm -rf "$test_root"' EXIT
+          cp -R common "$test_root/common"
+          chmod +x "$test_root/common/desk108-core.sh"
+          python3 sheetmind-win/prepare_web.py
+          sed 's/SheetMind AI 0.2 · Windows edition/SheetMind AI 0.2 · Offline edition/g' \
+            sheetmind-win/assets/SheetMind.html > "$test_root/common/SheetMind.html"
+          shasum -a 256 "$test_root/common/SheetMind.html" | cut -d' ' -f1 > "$test_root/common/SheetMind.sha256"
+          export HOME="$test_root/Test Home"
+          mkdir -p "$HOME"
+          core="$test_root/common/desk108-core.sh"
+          test "$(uname -s)" = Darwin
+          test "$("$core" status)" = AVAILABLE
+          "$core" verify
+          "$core" install
+          test "$("$core" status)" = INSTALLED
+          app=$("$core" app-path)
+          data=$("$core" data-path)
+          cmp "$app" "$test_root/common/SheetMind.html"
+          printf 'workbook\n' > "$data/test.sheetmind"
+          printf 'different build\n' > "$app"
+          test "$("$core" status)" = DIFFERENT
+          if "$core" install; then echo 'Unexpected overwrite'; exit 1; fi
+          "$core" repair
+          cmp "$app" "$test_root/common/SheetMind.html"
+          "$core" uninstall
+          test "$("$core" status)" = AVAILABLE
+          test -f "$data/test.sheetmind"
+          "$core" install
+          test -f "$data/test.sheetmind"
+          echo 'PASS: native macOS core; GUI launch, Gatekeeper and signing not tested.'
